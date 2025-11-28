@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+body{margin:0;padding:15px;background:#fff;font-family:inherit;padding-bottom:70px}
+.time{font-size:14px;color:#666;padding:4px 8px;border:1px solid #ddd;border-radius:4px;display:inline-block;margin-bottom:10px}
+/* 公告区域 */
+.announcement{margin:10px 0 20px 0;padding:12px;border:1px solid #eee;border-radius:6px;background:#f9f9f9;display:flex;justify-content:space-between;align-items:center}
+.announcement-content{font-size:16px;color:#333;margin:0}
+.edit-announcement-btn{padding:4px 8px;border:none;background:#4CAF50;color:#fff;border-radius:3px;cursor:pointer;font-size:12px}
+.edit-announcement-btn:hover{background:#45a049}
+/* 自定义弹窗（替代prompt） */
+.modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:none;justify-content:center;align-items:center;z-index:9999}
+.modal-content{background:#fff;padding:20px;border-radius:6px;width:300px}
+.modal-title{margin:0 0 15px 0;font-size:16px;color:#333}
+.modal-input{width:calc(100% - 22px);padding:8px;border:1px solid #ddd;border-radius:4px;margin-bottom:15px;font-size:14px}
+.modal-btn-group{display:flex;gap:10px;justify-content:flex-end}
+.modal-btn{padding:6px 12px;border:none;border-radius:3px;cursor:pointer;font-size:14px}
+.modal-confirm{background:#4CAF50;color:#fff}
+.modal-cancel{background:#ccc;color:#333}
+/* 发帖区域 - 带UI框+固定右下角 */
+.post-area{position:fixed;bottom:15px;right:15px;display:flex;align-items:center;gap:6px;z-index:999;padding:8px;border:1px solid #ddd;border-radius:4px;background:#fff}
+#messageInput{width:200px;padding:4px 8px;border:1px solid #eee;border-radius:4px;font-size:12px;outline:none}
+#postBtn{padding:4px 10px;border:none;background:#333;color:#fff;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap}
+#postBtn:hover{background:#555}
+/* 消息列表 */
+.message-list{margin-top:20px}
+.message-item{padding:15px;border-bottom:1px solid #eee;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-start}
+.message-content{font-size:18px;margin:0 0 5px 0}
+.message-time{font-size:12px;color:#999;margin:0}
+.delete-btn{padding:2px 6px;border:none;background:#ff4444;color:#fff;border-radius:3px;cursor:pointer;font-size:11px;white-space:nowrap;margin-left:10px}
+.delete-btn:hover{background:#ff6666}
+/* 无消息提示 */
+.no-message{text-align:center;color:#999;padding:30px;font-size:16px}
+/* 提示框 */
+.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);padding:8px 16px;background:rgba(0,0,0,0.7);color:#fff;border-radius:4px;font-size:14px;display:none;z-index:9999}
+</style>
+<title>燒烤群最新公告</title>
+</head>
+<body>
+<!-- 实时时间 -->
+<div class="time" id="currentTime"></div>
+<!-- 公告区域（时间下方、消息上方） -->
+<div class="announcement">
+  <p class="announcement-content" id="announcementContent">暂无公告，管理员可点击编辑添加</p>
+  <button class="edit-announcement-btn" id="editAnnouncementBtn">编辑公告</button>
+</div>
+<!-- 消息列表 -->
+<div class="message-list" id="messageList"></div>
+<!-- 发帖区域（带UI框+固定右下角） -->
+<div class="post-area">
+  <input type="text" id="messageInput" placeholder="輸入消息...">
+  <button id="postBtn">發送</button>
+</div>
+
+<!-- 密码弹窗 -->
+<div class="modal" id="passwordModal">
+  <div class="modal-content">
+    <h3 class="modal-title">請輸入管理員密碼</h3>
+    <input type="password" class="modal-input" id="passwordInput" placeholder="輸入密碼">
+    <div class="modal-btn-group">
+      <button class="modal-btn modal-cancel" id="passwordCancel">取消</button>
+      <button class="modal-btn modal-confirm" id="passwordConfirm">確認</button>
+    </div>
+  </div>
+</div>
+
+<!-- 公告编辑弹窗 -->
+<div class="modal" id="announcementModal">
+  <div class="modal-content">
+    <h3 class="modal-title">編輯公告</h3>
+    <textarea class="modal-input" id="announcementTextarea" rows="4" placeholder="輸入公告內容（建議簡潔）"></textarea>
+    <div class="modal-btn-group">
+      <button class="modal-btn modal-cancel" id="announcementCancel">取消</button>
+      <button class="modal-btn modal-confirm" id="announcementConfirm">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 提示框 -->
+<div class="toast" id="toast"></div>
+
+<script>
+// 全局配置
+const ADMIN_PASSWORD = '114514';
+const ANNOUNCEMENT_KEY = 'bbqAnnouncement';
+const USER_ID_KEY = 'bbqUserId';
+const MESSAGES_KEY = 'bbqMessages';
+
+// DOM元素
+const dom = {
+  editBtn: document.getElementById('editAnnouncementBtn'),
+  passwordModal: document.getElementById('passwordModal'),
+  passwordInput: document.getElementById('passwordInput'),
+  passwordConfirm: document.getElementById('passwordConfirm'),
+  passwordCancel: document.getElementById('passwordCancel'),
+  announcementModal: document.getElementById('announcementModal'),
+  announcementTextarea: document.getElementById('announcementTextarea'),
+  announcementConfirm: document.getElementById('announcementConfirm'),
+  announcementCancel: document.getElementById('announcementCancel'),
+  announcementContent: document.getElementById('announcementContent'),
+  toast: document.getElementById('toast'),
+  currentTime: document.getElementById('currentTime'),
+  messageList: document.getElementById('messageList'),
+  messageInput: document.getElementById('messageInput'),
+  postBtn: document.getElementById('postBtn')
+};
+
+// 工具函數：顯示提示框
+function showToast(text, duration = 2000){
+  dom.toast.textContent = text;
+  dom.toast.style.display = 'block';
+  setTimeout(() => {
+    dom.toast.style.display = 'none';
+  }, duration);
+}
+
+// 工具函數：檢查本地存儲是否可用
+function checkLocalStorage(){
+  try {
+    const testKey = 'test_local_storage';
+    localStorage.setItem(testKey, testKey);
+    localStorage.removeItem(testKey);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+const isLocalStorageAvailable = checkLocalStorage();
+
+// 清除所有消息（核心功能）
+function clearAllMessages(){
+  if(isLocalStorageAvailable){
+    localStorage.removeItem(MESSAGES_KEY);
+    showToast('所有消息已清除');
+  }
+}
+
+// 用戶ID生成
+let userId = isLocalStorageAvailable ? localStorage.getItem(USER_ID_KEY) : null;
+if(!userId){
+  userId = 'user_' + Math.random().toString(36).substr(2, 9);
+  if(isLocalStorageAvailable) localStorage.setItem(USER_ID_KEY, userId);
+}
+
+// 公告相關功能
+function loadAnnouncement(){
+  if(!isLocalStorageAvailable){
+    showToast('本地存儲不可用，公告功能受限');
+    return;
+  }
+  const announcement = localStorage.getItem(ANNOUNCEMENT_KEY);
+  if(announcement){
+    dom.announcementContent.textContent = announcement;
+  }
+}
+
+// 密碼驗證
+function verifyPassword(){
+  const password = dom.passwordInput.value.trim();
+  if(password !== ADMIN_PASSWORD){
+    showToast('密碼錯誤，無權編輯');
+    dom.passwordInput.value = '';
+    return false;
+  }
+  dom.passwordModal.style.display = 'none';
+  dom.passwordInput.value = '';
+  // 打開編輯彈窗，帶入當前公告內容
+  dom.announcementTextarea.value = dom.announcementContent.textContent;
+  dom.announcementModal.style.display = 'flex';
+  return true;
+}
+
+// 保存公告
+function saveAnnouncement(){
+  if(!isLocalStorageAvailable){
+    showToast('本地存儲不可用，無法保存公告');
+    return;
+  }
+  const newContent = dom.announcementTextarea.value.trim();
+  if(newContent === ''){
+    showToast('公告內容不可為空');
+    return;
+  }
+  localStorage.setItem(ANNOUNCEMENT_KEY, newContent);
+  dom.announcementContent.textContent = newContent;
+  dom.announcementModal.style.display = 'none';
+  showToast('公告編輯成功');
+}
+
+// 實時時間更新
+function updateTime(){
+  const d = new Date();
+  const weekDays = ['日','一','二','三','四','五','六'];
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hour = String(d.getHours()).padStart(2, '0');
+  const minute = String(d.getMinutes()).padStart(2, '0');
+  const second = String(d.getSeconds()).padStart(2, '0');
+  const weekDay = weekDays[d.getDay()];
+  dom.currentTime.textContent = `${year}年${month}月${day}日 週${weekDay} ${hour}:${minute}:${second}`;
+}
+
+// 消息相關功能
+function loadMessages(){
+  if(!isLocalStorageAvailable){
+    dom.messageList.innerHTML = '<p class="no-message">本地存儲不可用，無法加載消息</p>';
+    return;
+  }
+  // 加載前清除所有消息（執行清除操作）
+  clearAllMessages();
+  const messages = JSON.parse(localStorage.getItem(MESSAGES_KEY) || '[]');
+  if(messages.length === 0){
+    dom.messageList.innerHTML = '<p class="no-message">暫無消息，快發表你的看法吧～</p>';
+    return;
+  }
+  dom.messageList.innerHTML = '';
+  messages.forEach(msg => renderMessage(msg));
+}
+
+function renderMessage(msg){
+  const div = document.createElement('div');
+  div.className = 'message-item';
+  div.dataset.id = msg.id;
+
+  const contentDiv = document.createElement('div');
+  contentDiv.innerHTML = `
+    <p class="message-content">${msg.content}</p>
+    <p class="message-time">發送時間：${msg.time}</p>
+  `;
+
+  if(msg.userId === userId){
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'delete-btn';
+    deleteBtn.textContent = '撤回';
+    deleteBtn.addEventListener('click', () => deleteMessage(msg.id));
+    div.appendChild(contentDiv);
+    div.appendChild(deleteBtn);
+  } else {
+    div.appendChild(contentDiv);
+  }
+
+  dom.messageList.appendChild(div);
+}
+
+function postMessage(){
+  if(!isLocalStorageAvailable){
+    showToast('本地存儲不可用，無法發送消息');
+    return;
+  }
+  const content = dom.messageInput.value.trim();
+  if(!content){
+    showToast('請輸入消息內容');
+    return;
+  }
+
+  const now = new Date();
+  const timeStr = `${now.getFullYear()}年${String(now.getMonth()+1).padStart(2,'0')}月${String(now.getDate()).padStart(2,'0')}日 ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+
+  const message = {
+    id: Date.now().toString(),
+    userId: userId,
+    content: content,
+    time: timeStr
+  };
+
+  const messages = JSON.parse(localStorage.getItem(MESSAGES_KEY) || '[]');
+  messages.push(message);
+  localStorage.setItem(MESSAGES_KEY, JSON.stringify(messages));
+
+  // 發送後重新加載列表（移除無消息提示）
+  dom.messageList.innerHTML = '';
+  renderMessage(message);
+  dom.messageInput.value = '';
+}
+
+function deleteMessage(messageId){
+  if(!isLocalStorageAvailable){
+    showToast('本地存儲不可用，無法撤回消息');
+    return;
+  }
+  let messages = JSON.parse(localStorage.getItem(MESSAGES_KEY) || '[]');
+  messages = messages.filter(msg => !(msg.userId === userId && msg.id === messageId));
+  localStorage.setItem(MESSAGES_KEY, JSON.stringify(messages));
+  loadMessages(); // 重新加載列表，若無消息則顯示提示
+}
+
+// 事件綁定（確保100%綁定成功）
+function bindEvents(){
+  // 編輯公告按鈕
+  dom.editBtn.addEventListener('click', () => {
+    if(!isLocalStorageAvailable){
+      showToast('本地存儲不可用，無法編輯公告');
+      return;
+    }
+    dom.passwordModal.style.display = 'flex';
+    dom.passwordInput.focus();
+  });
+
+  // 密碼彈窗：確認
+  dom.passwordConfirm.addEventListener('click', verifyPassword);
+  // 密碼彈窗：取消
+  dom.passwordCancel.addEventListener('click', () => {
+    dom.passwordModal.style.display = 'none';
+    dom.passwordInput.value = '';
+  });
+  // 密碼輸入框：回車確認
+  dom.passwordInput.addEventListener('keypress', e => {
+    if(e.key === 'Enter') verifyPassword();
+  });
+
+  // 公告編輯彈窗：保存
+  dom.announcementConfirm.addEventListener('click', saveAnnouncement);
+  // 公告編輯彈窗：取消
+  dom.announcementCancel.addEventListener('click', () => {
+    dom.announcementModal.style.display = 'none';
+  });
+
+  // 發送消息按鈕
+  dom.postBtn.addEventListener('click', postMessage);
+  // 消息輸入框：回車發送
+  dom.messageInput.addEventListener('keypress', e => {
+    if(e.key === 'Enter') postMessage();
+  });
+}
+
+// 初始化
+function init(){
+  // 優先綁定事件，確保按鈕可點擊
+  bindEvents();
+  // 加載公告和消息（加載消息時自動清除所有歷史消息）
+  loadAnnouncement();
+  loadMessages();
+  // 啟動時間更新
+  updateTime();
+  setInterval(updateTime, 1000);
+  // 檢查本地存儲狀態
+  if(!isLocalStorageAvailable){
+    showToast('檢測到本地存儲不可用，部分功能受限');
+  }
+}
+
+// 確保DOM完全加載後初始化
+if(document.readyState === 'loading'){
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
+</script>
+</body>
+</html>
